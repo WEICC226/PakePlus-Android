@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>828D 用户报警 DB1600工具</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui, sans-serif}
+body{max-width:700px;margin:20px auto;padding:0 16px;background:#f5f7fa}
+.box{background:#fff;padding:20px;border-radius:12px;box-shadow:0 2px 10px #00000012}
+h2{margin-top:0;color:#222;text-align:center;font-size:20px}
+section{margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid #eee}
+section:last-child{border-bottom:none;margin-bottom:0}
+h3{margin:0 0 10px 0;color:#333;font-size:17px}
+input{width:100%;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:7px;margin:6px 0}
+.btn-row{display:flex;gap:8px;margin-top:8px}
+button{padding:10px 14px;border:none;border-radius:6px;cursor:pointer;font-size:15px}
+.btn-blue{background:#007acc;color:#fff}
+.btn-green{background:#28a745;color:#fff;display:none}
+#calcResult,#searchResult{padding:12px;border-radius:7px;font-size:16px;min-height:60px;white-space:pre-line;margin-top:12px}
+.ok{background:#e8f4ff;color:#004c8c}
+.warn{background:#fff7e0;color:#8c5e00}
+.err{background:#ffe9e9;color:#992222}
+.info{margin-top:10px;color:#555;font-size:13px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="box">
+    <h2>828D 用户报警 DB1600工具</h2>
+
+    <!-- 模块1：报警号 ↔ DB地址换算 -->
+    <section>
+        <h3>报警号 ↔ DB地址换算</h3>
+        <input type="text" id="calcInput" placeholder="输入报警号700000 或者 DB1600.DBX0.0">
+        <div class="btn-row">
+            <button class="btn-blue" id="calcBtn">计算</button>
+            <button class="btn-green" id="calcCopyBtn">复制结果</button>
+        </div>
+        <div id="calcResult"></div>
+        <div class="info">
+            ✅ 700000 → DB1600.DBX0.0<br>
+            范围：700000 ~ 700247，附带 MD14516[n]
+        </div>
+    </section>
+
+    <!-- 模块2：字典搜索（中文 / DB地址搜索） -->
+    <section>
+        <h3>字典检索（中文/DB地址查询）</h3>
+        <input type="text" id="searchInput" placeholder="输入中文描述 或者 DB1600.DBXxx.x" oninput="dictSearch()">
+        <div id="searchResult"></div>
+    </section>
+</div>
+
+<script>
+// ======================
+// 👉 在这里填写你的字典！格式示例：
+// { name:"主轴冷却故障", alarm:"700000", addr:"DB1600.DBX0.0", md:"MD14516[0]" }
+// 新增条目直接逗号追加
+const dict = [
+    { name:"SM0.0", func:"逻辑1信号", addr:"SM0.0", md:"NULL" },
+    { name:"SM0.1", func:"第一个PLC周期‘1’，随后为‘0’", addr:"SM0.1", md:"NULL" },
+    { name:"SM0.2", func:"缓冲数据丢失 - 只有第一个PLC周期有效（‘0’ - 数据正常，‘1’ - 数据丢失）", addr:"SM0.2", md:"NULL" },
+    { name:"SM0.3", func:"系统再启动: 第一个PLC周期‘1’，随后为‘0’", addr:"SM0.3", md:"NULL" },
+    { name:"SM0.4", func:"60 s 脉冲 (交替变化: 30 s ‘0’，然后 30 s ‘1’)", addr:"SM0.4", md:"NULL" },
+    { name:"SM0.5", func:"1 s 脉冲 (交替变化: 0.5 s ‘0’，然后 0.5 s ‘1’)", addr:"SM0.5", md:"NULL" },
+    { name:"SM0.6", func:"PLC 周期循环 (交替变化: 一个周期为 ‘0’，一个周期为 ‘1’)", addr:"SM0.6", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"主轴速度修调D", addr:"DB9051.DBX0.7", md:"主轴倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"主轴速度修调C", addr:"DB9051.DBX0.6", md:"主轴倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"主轴速度修调B", addr:"DB9051.DBX0.5", md:"主轴倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"主轴速度修调A", addr:"DB9051.DBX0.4", md:"主轴倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"JOG", addr:"DB9051.DBX0.3", md:"A1" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"TEACH IN", addr:"DB9051.DBX0.2", md:"A4" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"MDA", addr:"DB9051.DBX0.1", md:"A7" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"AUTO", addr:"DB9051.DBX0.0", md:"A10" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"REPOS", addr:"DB9051.DBX1.7", md:"A2" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"REF", addr:"DB9051.DBX1.6", md:"A3" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"Var. INC", addr:"DB9051.DBX1.5", md:"A5" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"10000 INC", addr:"DB9051.DBX1.4", md:"A12" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"1000 INC", addr:"DB9051.DBX1.3", md:"A11" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"100 INC", addr:"DB9051.DBX1.2", md:"A9" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"10 INC", addr:"DB9051.DBX1.1", md:"A8" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"1INC", addr:"DB9051.DBX1.0", md:"A6" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"钥匙开关位0", addr:"DB9051.DBX2.7", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"钥匙开关位2", addr:"DB9051.DBX2.6", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"主轴启动", addr:"DB9051.DBX2.5", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"主轴停止", addr:"DB9051.DBX2.4", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"开始进给", addr:"DB9051.DBX2.3", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"停止进给", addr:"DB9051.DBX2.2", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"NC启动", addr:"DB9051.DBX2.1", md:"A16" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"NC停止", addr:"DB9051.DBX2.0", md:"A15" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"复位", addr:"DB9051.DBX3.7", md:"A15" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"钥匙开关位1", addr:"DB9051.DBX3.6", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"单程序段", addr:"DB9051.DBX3.5", md:"A14" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"进给倍率修调E", addr:"DB9051.DBX3.4", md:"进给倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"进给倍率修调D", addr:"DB9051.DBX3.3", md:"进给倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"进给倍率修调C", addr:"DB9051.DBX3.2", md:"进给倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"进给倍率修调B", addr:"DB9051.DBX3.1", md:"进给倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"进给倍率修调A", addr:"DB9051.DBX3.0", md:"进给倍率旋钮" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"+", addr:"DB9051.DBX4.7", md:"C15" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"-", addr:"DB9051.DBX4.6", md:"C13" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"快速进给", addr:"DB9051.DBX4.5", md:"C14" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"钥匙开关位3", addr:"DB9051.DBX4.4", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"X", addr:"DB9051.DBX4.3", md:"C1" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"第四轴", addr:"DB9051.DBX4.2", md:"C4" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"第七轴", addr:"DB9051.DBX4.1", md:"C7" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"R10", addr:"DB9051.DBX4.0", md:"C10" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"Y", addr:"DB9051.DBX5.7", md:"C2" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"Z", addr:"DB9051.DBX5.6", md:"C3" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"第五轴", addr:"DB9051.DBX5.5", md:"C5" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"MCS/WCS", addr:"DB9051.DBX5.4", md:"C12" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"R11", addr:"DB9051.DBX5.3", md:"C11" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"第九轴", addr:"DB9051.DBX5.2", md:"C9" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"第八轴", addr:"DB9051.DBX5.1", md:"C8" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"第六轴 R6", addr:"DB9051.DBX5.0", md:"C6" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T9", addr:"DB9051.DBX6.7", md:"B9" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T10", addr:"DB9051.DBX6.6", md:"B10" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T11", addr:"DB9051.DBX6.5", md:"B11" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T12", addr:"DB9051.DBX6.4", md:"B12" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T13", addr:"DB9051.DBX6.3", md:"B13" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T14", addr:"DB9051.DBX6.2", md:"B14" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T15", addr:"DB9051.DBX6.1", md:"B15" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"未定义", addr:"DB9051.DBX6.0", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T1", addr:"DB9051.DBX7.7", md:"B1" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T2", addr:"DB9051.DBX7.6", md:"B2" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T3", addr:"DB9051.DBX7.5", md:"B3" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T4", addr:"DB9051.DBX7.4", md:"B4" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T5", addr:"DB9051.DBX7.3", md:"B5" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T6", addr:"DB9051.DBX7.2", md:"B6" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T7", addr:"DB9051.DBX7.1", md:"B7" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"T8", addr:"DB9051.DBX7.0", md:"B8" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN8", addr:"DB9051.DBX10.7", md:"X53.2" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN7", addr:"DB9051.DBX10.6", md:"X53.1" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN6", addr:"DB9051.DBX10.5", md:"X52.3" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN5", addr:"DB9051.DBX10.4", md:"X52.2" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN4", addr:"DB9051.DBX10.3", md:"X52.1" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN3", addr:"DB9051.DBX10.2", md:"X51.3" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN2", addr:"DB9051.DBX10.1", md:"X51.2" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN1", addr:"DB9051.DBX10.0", md:"X51.1" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"KT-IN9", addr:"DB9051.DBX11.0", md:"X53.3" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"X31 引脚6", addr:"DB9051.DBX13.4", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"X31 引脚7", addr:"DB9051.DBX13.3", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"X31 引脚8", addr:"DB9051.DBX13.2", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"X31 引脚9", addr:"DB9051.DBX13.1", md:"NULL" },
+{ name:"MCP I/O 寻址（483 PN/USB & 416 USB）", func:"X31 引脚10", addr:"DB9051.DBX13.0", md:"NULL" },
+
+];
+// ======================
+
+// ========== 换算模块 ==========
+const calcResultDom = document.getElementById('calcResult');
+const calcInputDom = document.getElementById('calcInput');
+const calcCopyBtn = document.getElementById('calcCopyBtn');
+let calcLastText = "";
+
+document.getElementById('calcBtn').onclick = calcFunc;
+calcInputDom.onkeydown = e=>{if(e.key==='Enter') calcFunc();}
+
+calcCopyBtn.onclick = async ()=>{
+    if(!calcLastText) return;
+    try{
+        await navigator.clipboard.writeText(calcLastText);
+        calcCopyBtn.innerText = "✅ 已复制";
+        setTimeout(()=>calcCopyBtn.innerText = "复制结果",1200);
+    }catch(err){
+        calcCopyBtn.innerText = "❌ 复制失败";
+        setTimeout(()=>calcCopyBtn.innerText = "复制结果",1200);
+    }
+}
+
+function calcFunc(){
+    const val = calcInputDom.value.trim();
+    calcResultDom.className = "";
+    calcResultDom.innerText = "";
+  calcCopyBtn.style.display = "none";
+    calcLastText = "";
+
+    if(/^\d+$/.test(val)){
+        const num = parseInt(val);
+        if(num <700000 || num>700247){
+            calcResultDom.className = 'warn';
+            calcResultDom.innerText = `报警号${num}超出范围！\n仅支持：700000 ~ 700247`;
+            return;
+        }
+        const n = num - 700000;
+        const byte = Math.floor(n / 8);
+        const bit = n % 8;
+        calcLastText = `报警号：${num}
+触发位：DB1600.DBX${byte}.${bit}
+报警文本：MD14516[${n}]`;
+    }else{
+        const match = val.match(/DB1600\.DBX(\d+)\.(\d+)/i);
+        if(!match){
+            calcResultDom.className = 'err';
+            calcResultDom.innerText = "格式错误！示例：DB1600.DBX0.0";
+            return;
+        }
+        const B = parseInt(match[1]);
+        const bt = parseInt(match[2]);
+        if(bt<0 || bt>7){
+            calcResultDom.className = 'err';
+            calcResultDom.innerText = "位号范围 0~7";
+            return;
+        }
+        const n = B * 8 + bt;
+        const alarmNo = 700000 + n;
+        calcLastText = `地址：DB1600.DBX${B}.${bt}
+对应报警号：${alarmNo}
+报警文本：MD14516[${n}]`;
+        if(alarmNo>700247){
+            calcResultDom.className = 'warn';
+            calcResultDom.innerText = calcLastText + "\n⚠️ 超出700247范围";
+        }
+    }
+    calcResultDom.className = 'ok';
+    calcResultDom.innerText = calcLastText;
+    calcCopyBtn.style.display = "block";
+}
+
+// ========== 字典搜索模块 ==========
+const searchResultDom = document.getElementById('searchResult');
+
+function dictSearch(){
+    const key = document.getElementById('searchInput').value.trim().toLowerCase();
+    searchResultDom.innerHTML = "";
+    if(!key) return;
+
+    const list = dict.filter(item=>{
+        return item.name.toLowerCase().includes(key) || item.addr.toLowerCase().includes(key);
+    })
+
+    if(list.length <=0){
+        searchResultDom.innerHTML = `<div class="err">没有匹配字典记录,请联系管理员(WEICC)</div>`;
+        return;
+    }
+    list.forEach(it=>{
+        const txt = `名称：${it.name}
+功能：${it.func}
+地址：${it.addr}
+关联：${it.md}`;
+        const div = document.createElement('div');
+        div.className = "ok";
+        div.style.marginBottom = "8px";
+        div.style.position = "relative";
+        div.innerText = txt;
+        const copyBtn = document.createElement('button');
+        copyBtn.className = "btn-green";
+        copyBtn.style.display = "inline-block";
+        copyBtn.style.marginTop = "6px";
+        copyBtn.innerText = "复制本条";
+        copyBtn.onclick = async ()=>{
+            await navigator.clipboard.writeText(txt);
+            copyBtn.innerText = "✅已复制";
+            setTimeout(()=>copyBtn.innerText="复制本条",1200);
+        }
+        div.appendChild(copyBtn);
+        searchResultDom.appendChild(div);
+    })
+}
+</script>
+</body>
+</html>
