@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>828D 地址速查工具</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui, sans-serif}
+body{max-width:700px;margin:20px auto;padding:0 16px;background:#f5f7fa}
+.box{background:#fff;padding:20px;border-radius:12px;box-shadow:0 2px 10px #00000012}
+h2{margin-top:0;color:#222;text-align:center;font-size:20px}
+section{margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid #eee}
+section:last-child{border-bottom:none;margin-bottom:0}
+h3{margin:0 0 10px 0;color:#333;font-size:17px}
+input,textarea{width:100%;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:7px;margin:6px 0}
+.btn-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+button{padding:10px 14px;border:none;border-radius:6px;cursor:pointer;font-size:15px}
+.btn-blue{background:#007acc;color:#fff}
+.btn-green{background:#28a745;color:#fff}
+.btn-red{background:#dc3545;color:#fff}
+#calcResult,#searchResult,#importTip{padding:12px;border-radius:7px;font-size:16px;min-height:60px;white-space:pre-line;margin-top:12px}
+.ok{background:#e8f4ff;color:#004c8c}
+.warn{background:#fff7e0;color:#8c5e00}
+.err{background:#ffe9e9;color:#992222}
+.info{margin-top:10px;color:#555;font-size:13px;line-height:1.6}
+.item-block{margin-bottom:8px;position:relative}
+.import-wrap{display:none;margin-top:16px;border-top:1px dashed #ccc;padding-top:16px}
+</style>
+</head>
+<body>
+<div class="box">
+    <h2>828D 地址速查工具</h2>
+    <!-- 模块1：报警号 ↔ DB地址换算 -->
+    <section>
+        <h3>报警号 ↔ DB地址换算</h3>
+        <input type="text" id="calcInput" placeholder="输入报警号700000 或者 DB1600.DBX0.0">
+        <div class="btn-row">
+            <button class="btn-blue" id="calcBtn">计算</button>
+            <button class="btn-green" id="calcCopyBtn">复制结果</button>
+        </div>
+        <div id="calcResult"></div>
+        <div class="info">
+            ✅ 700000 → DB1600.DBX0.0<br>
+            范围：700000 ~ 700247，附带 MD14516[n]
+        </div>
+    </section>
+    <!-- 模块2：字典检索 -->
+    <section>
+        <h3>简明调试手册字典检索（名称/地址/说明 全部检索）</h3>
+        <input type="text" id="searchInput" placeholder="输入名称 / DB地址 / 说明文字">
+        <div id="searchResult"></div>
+
+        <!-- 导入导出区域，默认隐藏 -->
+        <div class="import-wrap" id="importWrap">
+            <div class="btn-row">
+                <button class="btn-green" id="exportBtn">导出全部字典</button>
+                <button class="btn-red" id="lockBtn">锁定</button>
+            </div>
+            <h3 style="margin-top:12px">追加导入字典</h3>
+            <div class="info" style="margin:0 0 8px 0">
+                格式：一行一条，用 | 分隔【名称|地址|说明】<br>
+                示例：主轴启动|DB9051.DBX2.5|主轴启动按钮
+            </div>
+            <textarea id="importTextarea" rows="6" placeholder='主轴启动|DB9051.DBX2.5|主轴启动按钮
+NC停止|DB9051.DBX2.0|NC停止按键'></textarea>
+            <div class="btn-row">
+                <button class="btn-green" id="importBtn">导入追加</button>
+            </div>
+            <div id="importTip"></div>
+        </div>
+    </section>
+</div>
+<script>
+// ======================
+// 配置区
+const ADMIN_PWD = "WEICC0226"; // 修改这里更换密码
+// 👉 初始字典
+let dict = [
+// PLC系统位 SM区
+{ name:"逻辑1信号", addr:"SM0.0", md:"NULL" },
+{ name:"第一个PLC周期‘1’，随后为‘0’", addr:"SM0.1", md:"NULL" },
+{ name:"缓冲数据丢失 - 只有第一个PLC周期有效（‘0’ - 数据正常，‘1’ - 数据丢失）", addr:"SM0.2", md:"NULL" },
+{ name:"系统再启动: 第一个PLC周期‘1’，随后为‘0’", addr:"SM0.3", md:"NULL" },
+{ name:"60 s 脉冲 (交替变化: 30 s ‘0’，然后 30 s ‘1’)", addr:"SM0.4", md:"NULL" },
+{ name:"1 s 脉冲 (交替变化: 0.5 s ‘0’，然后 0.5 s ‘1’)", addr:"SM0.5", md:"NULL" },
+{ name:"PLC 周期循环 (交替变化: 一个周期为 ‘0’，一个周期为 ‘1’)", addr:"SM0.6", md:"NULL" },
+// DB9051 MCP面板信号
+{ name:"主轴速度修调D", addr:"DB9051.DBX0.7", md:"主轴倍率旋钮" },
+{ name:"主轴速度修调C", addr:"DB9051.DBX0.6", md:"主轴倍率旋钮" },
+{ name:"主轴速度修调B", addr:"DB9051.DBX0.5", md:"主轴倍率旋钮" },
+{ name:"主轴速度修调A", addr:"DB9051.DBX0.4", md:"主轴倍率旋钮" },
+{ name:"JOG", addr:"DB9051.DBX0.3", md:"A1" },
+{ name:"TEACH IN", addr:"DB9051.DBX0.2", md:"A4" },
+{ name:"MDA", addr:"DB9051.DBX0.1", md:"A7" },
+{ name:"AUTO", addr:"DB9051.DBX0.0", md:"A10" },
+{ name:"REPOS", addr:"DB9051.DBX1.7", md:"A2" },
+{ name:"REF", addr:"DB9051.DBX1.6", md:"A3" },
+{ name:"Var. INC", addr:"DB9051.DBX1.5", md:"A5" },
+{ name:"10000 INC", addr:"DB9051.DBX1.4", md:"A12" },
+{ name:"1000 INC", addr:"DB9051.DBX1.3", md:"A11" },
+{ name:"100 INC", addr:"DB9051.DBX1.2", md:"A9" },
+{ name:"10 INC", addr:"DB9051.DBX1.1", md:"A8" },
+{ name:"1INC", addr:"DB9051.DBX1.0", md:"A6" },
+{ name:"钥匙开关位0", addr:"DB9051.DBX2.7", md:"NULL" },
+{ name:"钥匙开关位2", addr:"DB9051.DBX2.6", md:"NULL" },
+{ name:"主轴启动", addr:"DB9051.DBX2.5", md:"NULL" },
+{ name:"主轴停止", addr:"DB9051.DBX2.4", md:"NULL" },
+{ name:"开始进给", addr:"DB9051.DBX2.3", md:"NULL" },
+{ name:"停止进给", addr:"DB9051.DBX2.2", md:"NULL" },
+{ name:"NC启动", addr:"DB9051.DBX2.1", md:"A16" },
+{ name:"NC停止", addr:"DB9051.DBX2.0", md:"A15" },
+{ name:"复位", addr:"DB9051.DBX3.7", md:"A15" },
+{ name:"钥匙开关位1", addr:"DB9051.DBX3.6", md:"NULL" },
+{ name:"单程序段", addr:"DB9051.DBX3.5", md:"A14" },
+{ name:"进给倍率修调E", addr:"DB9051.DBX3.4", md:"进给倍率旋钮" },
+{ name:"进给倍率修调D", addr:"DB9051.DBX3.3", md:"进给倍率旋钮" },
+{ name:"进给倍率修调C", addr:"DB9051.DBX3.2", md:"进给倍率旋钮" },
+{ name:"进给倍率修调B", addr:"DB9051.DBX3.1", md:"进给倍率旋钮" },
+{ name:"进给倍率修调A", addr:"DB9051.DBX3.0", md:"进给倍率旋钮" },
+{ name:"+", addr:"DB9051.DBX4.7", md:"C15" },
+{ name:"-", addr:"DB9051.DBX4.6", md:"C13" },
+{ name:"快速进给", addr:"DB9051.DBX4.5", md:"C14" },
+{ name:"钥匙开关位3", addr:"DB9051.DBX4.4", md:"NULL" },
+{ name:"X", addr:"DB9051.DBX4.3", md:"C1" },
+{ name:"第四轴", addr:"DB9051.DBX4.2", md:"C4" },
+{ name:"第七轴", addr:"DB9051.DBX4.1", md:"C7" },
+{ name:"R10", addr:"DB9051.DBX4.0", md:"C10" },
+{ name:"Y", addr:"DB9051.DBX5.7", md:"C2" },
+{ name:"Z", addr:"DB9051.DBX5.6", md:"C3" },
+{ name:"第五轴", addr:"DB9051.DBX5.5", md:"C5" },
+{ name:"MCS/WCS", addr:"DB9051.DBX5.4", md:"C12" },
+{ name:"R11", addr:"DB9051.DBX5.3", md:"C11" },
+{ name:"第九轴", addr:"DB9051.DBX5.2", md:"C9" },
+{ name:"第八轴", addr:"DB9051.DBX5.1", md:"C8" },
+{ name:"第六轴 R6", addr:"DB9051.DBX5.0", md:"C6" },
+{ name:"T9", addr:"DB9051.DBX6.7", md:"B9" },
+{ name:"T10", addr:"DB9051.DBX6.6", md:"B10" },
+{ name:"T11", addr:"DB9051.DBX6.5", md:"B11" },
+{ name:"T12", addr:"DB9051.DBX6.4", md:"B12" },
+{ name:"T13", addr:"DB9051.DBX6.3", md:"B13" },
+{ name:"T14", addr:"DB9051.DBX6.2", md:"B14" },
+{ name:"T15", addr:"DB9051.DBX6.1", md:"B15" },
+{ name:"未定义", addr:"DB9051.DBX6.0", md:"NULL" },
+{ name:"T1", addr:"DB9051.DBX7.7", md:"B1" },
+{ name:"T2", addr:"DB9051.DBX7.6", md:"B2" },
+{ name:"T3", addr:"DB9051.DBX7.5", md:"B3" },
+{ name:"T4", addr:"DB9051.DBX7.4", md:"B4" },
+{ name:"T5", addr:"DB9051.DBX7.3", md:"B5" },
+{ name:"T6", addr:"DB9051.DBX7.2", md:"B6" },
+{ name:"T7", addr:"DB9051.DBX7.1", md:"B7" },
+{ name:"T8", addr:"DB9051.DBX7.0", md:"B8" },
+{ name:"KT-IN8", addr:"DB9051.DBX10.7", md:"X53.2" },
+{ name:"KT-IN7", addr:"DB9051.DBX10.6", md:"X53.1" },
+{ name:"KT-IN6", addr:"DB9051.DBX10.5", md:"X52.3" },
+{ name:"KT-IN5", addr:"DB9051.DBX10.4", md:"X52.2" },
+{ name:"KT-IN4", addr:"DB9051.DBX10.3", md:"X52.1" },
+{ name:"KT-IN3", addr:"DB9051.DBX10.2", md:"X51.3" },
+{ name:"KT-IN2", addr:"DB9051.DBX10.1", md:"X51.2" },
+{ name:"KT-IN1", addr:"DB9051.DBX10.0", md:"X51.1" },
+{ name:"KT-IN9", addr:"DB9051.DBX11.0", md:"X53.3" },
+{ name:"X31 引脚6", addr:"DB9051.DBX13.4",md:"NULL"  },
+{ name:"X31 引脚7", addr:"DB9051.DBX13.3", md:"NULL" },
+{ name:"X31 引脚8", addr:"DB9051.DBX13.2", md:"NULL" },
+{ name:"X31 引脚9", addr:"DB9051.DBX13.1", md:"NULL" },
+{ name:"X31 引脚10", addr:"DB9051.DBX13.0", md:"NULL" },
+{ name:"1000 INC", addr:"DB9052.DBX0.7", md:"MCP483/416,按键灯" },
+{ name:"100 INC", addr:"DB9052.DBX0.6", md:"MCP483/416,按键灯" },
+{ name:"10 INC", addr:"DB9052.DBX0.5", md:"MCP483/416,按键灯" },
+{ name:"1 INC", addr:"DB9052.DBX0.4", md:"MCP483/416,按键灯" },
+{ name:"JOG", addr:"DB9052.DBX0.3", md:"MCP483/416,按键灯" },
+{ name:"TEACH IN", addr:"DB9052.DBX0.2", md:"MCP483/416,按键灯" },
+{ name:"MDA", addr:"DB9052.DBX0.1", md:"MCP483/416,按键灯" },
+{ name:"AUTO", addr:"DB9052.DBX0.0", md:"MCP483/416,按键灯" },
+{ name:"开始进给", addr:"DB9052.DBX1.7", md:"MCP483/416,按键灯" },
+{ name:"*停止进给", addr:"DB9052.DBX1.6", md:"MCP483/416,按键灯" },
+{ name:"NC启动", addr:"DB9052.DBX1.5", md:"MCP483/416,按键灯" },
+{ name:"*NC停止", addr:"DB9052.DBX1.4", md:"MCP483/416,按键灯" },
+{ name:"REPOS", addr:"DB9052.DBX1.3", md:"MCP483/416,按键灯" },
+{ name:"REF", addr:"DB9052.DBX1.2", md:"MCP483/416,按键灯" },
+{ name:"Var. INC", addr:"DB9052.DBX1.1", md:"MCP483/416,按键灯" },
+{ name:"10000 INC", addr:"DB9052.DBX1.0", md:"MCP483/416,按键灯" },
+{ name:"方向键-", addr:"DB9052.DBX2.7", md:"MCP483/416,按键灯" },
+{ name:"X", addr:"DB9052.DBX2.6", md:"MCP483/416,按键灯" },
+{ name:"第四轴", addr:"DB9052.DBX2.5", md:"MCP483/416,按键灯" },
+{ name:"第七轴", addr:"DB9052.DBX2.4", md:"MCP483/416,按键灯" },
+{ name:"R10", addr:"DB9052.DBX2.3", md:"MCP483/416,按键灯" },
+{ name:"单程序块", addr:"DB9052.DBX2.2", md:"MCP483/416,按键灯" },
+{ name:"主轴启动", addr:"DB9052.DBX2.1", md:"MCP483/416,按键灯" },
+{ name:"*主轴停止", addr:"DB9052.DBX2.0", md:"MCP483/416,按键灯" },
+{ name:"Z", addr:"DB9052.DBX3.7", md:"MCP483/416,按键灯" },
+{ name:"第五轴", addr:"DB9052.DBX3.6", md:"MCP483/416,按键灯" },
+{ name:"MCS/WCS", addr:"DB9052.DBX3.5", md:"MCP483/416,按键灯" },
+{ name:"R11", addr:"DB9052.DBX3.4", md:"MCP483/416,按键灯" },
+{ name:"第九轴", addr:"DB9052.DBX3.3", md:"MCP483/416,按键灯" },
+{ name:"第八轴", addr:"DB9052.DBX3.2", md:"MCP483/416,按键灯" },
+{ name:"第六轴", addr:"DB9052.DBX3.1", md:"MCP483/416,按键灯" },
+{ name:"方向键+", addr:"DB9052.DBX3.0", md:"MCP483/416,按键灯" },
+{ name:"T9", addr:"DB9052.DBX4.7", md:"MCP483/416,按键灯" },
+{ name:"T10", addr:"DB9052.DBX4.6", md:"MCP483/416,按键灯" },
+{ name:"T11", addr:"DB9052.DBX4.5", md:"MCP483/416,按键灯" },
+{ name:"T12", addr:"DB9052.DBX4.4", md:"MCP483/416,按键灯" },
+{ name:"T13", addr:"DB9052.DBX4.3", md:"MCP483/416,按键灯" },
+{ name:"T14", addr:"DB9052.DBX4.2", md:"MCP483/416,按键灯" },
+{ name:"T15", addr:"DB9052.DBX4.1", md:"MCP483/416,按键灯" },
+{ name:"Y轴", addr:"DB9052.DBX4.0", md:"MCP483/416,按键灯" },
+{ name:"T1", addr:"DB9052.DBX5.7", md:"MCP483/416,按键灯" },
+{ name:"T2", addr:"DB9052.DBX5.6", md:"MCP483/416,按键灯" },
+{ name:"T3", addr:"DB9052.DBX5.5", md:"MCP483/416,按键灯" },
+{ name:"T4", addr:"DB9052.DBX5.4", md:"MCP483/416,按键灯" },
+{ name:"T5", addr:"DB9052.DBX5.3", md:"MCP483/416,按键灯" },
+{ name:"T6", addr:"DB9052.DBX5.2", md:"MCP483/416,按键灯" },
+{ name:"T7", addr:"DB9052.DBX5.1", md:"MCP483/416,按键灯" },
+{ name:"T8", addr:"DB9052.DBX5.0", md:"MCP483/416,按键灯" },
+{ name:"复位键", addr:"DB9052.DBX6.1", md:"MCP483/416,按键灯" },
+{ name:"快速进给", addr:"DB9052.DBX6.0", md:"MCP483/416,按键灯" },
+{ name:"KT6", addr:"DB9052.DBX7.5", md:"MCP483/416,按键灯" },
+{ name:"KT5", addr:"DB9052.DBX7.4", md:"MCP483/416,按键灯" },
+{ name:"KT4", addr:"DB9052.DBX7.3", md:"MCP483/416,按键灯" },
+{ name:"KT3", addr:"DB9052.DBX7.2", md:"MCP483/416,按键灯" },
+{ name:"KT2", addr:"DB9052.DBX7.1", md:"MCP483/416,按键灯" },
+{ name:"KT1", addr:"DB9052.DBX7.0", md:"MCP483/416,按键灯" },
+{ name:"激活空运行", addr:"DB3200.DBX0.6", md:"NULL" },
+{ name:"激活程序停M01", addr:"DB3200.DBX0.5", md:"NULL" },
+{ name:"激活单段运行方式(*1)", addr:"DB3200.DBX0.4", md:"NULL" },
+{ name:"激活DRF", addr:"DB3200.DBX0.3", md:"NULL" },
+{ name:"激活前进", addr:"DB3200.DBX0.2", md:"NULL" },
+{ name:"激活后退", addr:"DB3200.DBX0.1", md:"NULL" },
+{ name:"激活程序测试", addr:"DB3200.DBX1.7", md:"NULL" },
+{ name:"PLC动作完成", addr:"DB3200.DBX1.6", md:"NULL" },
+{ name:"激活保护区", addr:"DB3200.DBX1.1", md:"NULL" },
+{ name:"激活返回参考点", addr:"DB3200.DBX1.0", md:"NULL" },
+{ name:"激活程序跳段7", addr:"DB3200.DBX2.7", md:"NULL" },
+{ name:"激活程序跳段6", addr:"DB3200.DBX2.6", md:"NULL" },
+{ name:"激活程序跳段5", addr:"DB3200.DBX2.5", md:"NULL" },
+{ name:"激活程序跳段4", addr:"DB3200.DBX2.4", md:"NULL" },
+{ name:"激活程序跳段3", addr:"DB3200.DBX2.3", md:"NULL" },
+{ name:"激活程序跳段2", addr:"DB3200.DBX2.2", md:"NULL" },
+{ name:"激活程序跳段1", addr:"DB3200.DBX2.1", md:"NULL" },
+{ name:"激活程序跳段0", addr:"DB3200.DBX2.0", md:"NULL" },
+{ name:"进给倍率(31位格雷码)", addr:"DB3200.DBB4", md:"NULL" },
+{ name:"快速倍率(31位格雷码)", addr:"DB3200.DBB5", md:"NULL" },
+{ name:"进给倍率生效(*2)", addr:"DB3200.DBX6.7", md:"NULL" },
+{ name:"快速倍率生效", addr:"DB3200.DBX6.6", md:"NULL" },
+{ name:"进给速度限制", addr:"DB3200.DBX6.5", md:"NULL" },
+{ name:"程序级中断", addr:"DB3200.DBX6.4", md:"NULL" },
+{ name:"删除子程序循环数", addr:"DB3200.DBX6.3", md:"NULL" },
+{ name:"删除余程", addr:"DB3200.DBX6.2", md:"NULL" },
+{ name:"读入禁止", addr:"DB3200.DBX6.1", md:"NULL" },
+{ name:"进给保持", addr:"DB3200.DBX6.0", md:"NULL" },
+{ name:"NC复位", addr:"DB3200.DBX7.7", md:"NULL" },
+{ name:"CST功能激活", addr:"DB3200.DBX7.6", md:"NULL" },
+{ name:"抑制启动锁", addr:"DB3200.DBX7.5", md:"NULL" },
+{ name:"NC停止进给轴/主轴", addr:"DB3200.DBX7.4", md:"NULL" },
+{ name:"NC停止程序相关", addr:"DB3200.DBX7.3", md:"NULL" },
+{ name:"NC停止程序段结尾", addr:"DB3200.DBX7.2", md:"NULL" },
+{ name:"NC启动", addr:"DB3200.DBX7.1", md:"NULL" },
+{ name:"NC启动禁止", addr:"DB3200.DBX7.0", md:"NULL" },
+{ name:"激活机床本体相关的保护区", addr:"DB3200.DBB8", md:"NULL" },
+{ name:"区域8", addr:"DB3200.DBX8.7", md:"NULL" },
+{ name:"区域7", addr:"DB3200.DBX8.6", md:"NULL" },
+{ name:"区域6", addr:"DB3200.DBX8.5", md:"NULL" },
+{ name:"区域5", addr:"DB3200.DBX8.4", md:"NULL" },
+{ name:"区域4", addr:"DB3200.DBX8.3", md:"NULL" },
+{ name:"区域3", addr:"DB3200.DBX8.2", md:"NULL" },
+{ name:"区域2", addr:"DB3200.DBX8.1", md:"NULL" },
+{ name:"区域1", addr:"DB3200.DBX8.0", md:"NULL" },
+{ name:"激活机床相关的保护区", addr:"DB3200.DBB9", md:"NULL" },
+{ name:"区域10", addr:"DB3200.DBX9.1", md:"NULL" },
+{ name:"区域9", addr:"DB3200.DBX9.0", md:"NULL" },
+{ name:"激活通道相关的保护区", addr:"DB3200.DBB10", md:"NULL" },
+{ name:"区域8", addr:"DB3200.DBX10.7", md:"NULL" },
+{ name:"区域7", addr:"DB3200.DBX10.6", md:"NULL" },
+{ name:"区域6", addr:"DB3200.DBX10.5", md:"NULL" },
+{ name:"区域5", addr:"DB3200.DBX10.4", md:"NULL" },
+{ name:"区域4", addr:"DB3200.DBX10.3", md:"NULL" },
+{ name:"区域3", addr:"DB3200.DBX10.2", md:"NULL" },
+{ name:"区域2", addr:"DB3200.DBX10.1", md:"NULL" },
+{ name:"区域1", addr:"DB3200.DBX10.0", md:"NULL" },
+{ name:"激活通道相关的保护区", addr:"DB3200.DBB11", md:"NULL" },
+{ name:"区域10", addr:"DB3200.DBX11.1", md:"NULL" },
+{ name:"区域9", addr:"DB3200.DBX11.0", md:"NULL" },
+{ name:"刀具非禁止", addr:"DB3200.DBX13.7", md:"NULL" },
+{ name:"工件计数器关闭", addr:"DB3200.DBX13.6", md:"NULL" },
+{ name:"无换刀指令", addr:"DB3200.DBX14.7", md:"NULL" },
+{ name:"Circle Jog", addr:"DB3200.DBX14.6", md:"NULL" },
+{ name:"激活关联的M01", addr:"DB3200.DBX14.5", md:"NULL" },
+{ name:"轮廓手轮负方向模拟", addr:"DB3200.DBX14.4", md:"NULL" },
+{ name:"轮廓手轮模拟打开", addr:"DB3200.DBX14.3", md:"NULL" },
+{ name:"手轮3", addr:"DB3200.DBX14.2", md:"NULL" },
+{ name:"手轮2", addr:"DB3200.DBX14.1", md:"NULL" },
+{ name:"手轮1", addr:"DB3200.DBX14.0", md:"NULL" },
+{ name:"激活程序跳段9", addr:"DB3200.DBX15.7", md:"NULL" },
+{ name:"激活程序跳段8", addr:"DB3200.DBX15.6", md:"NULL" },
+{ name:"程序跳跃控制(GOTOS)", addr:"DB3200.DBX16.0", md:"NULL" },
+{ name:"PLC至NC的磨削输入值$AC_IN_KEY_G[1...8]", addr:"DB3200.DBB17", md:"NULL" },
+{ name:"从PLC中屏蔽数字NCK磨削输入", addr:"DB3200.DBB18", md:"NULL" },
+{ name:"来自PLC磨削输出的数字NCK状态$AC_IN_KEY_G_RUN_IN[1...8]", addr:"DB3200.DBB19", md:"NULL" },
+
+];
+// ======================
+// ========== 换算模块 ==========
+const calcResultDom = document.getElementById('calcResult');
+const calcInputDom = document.getElementById('calcInput');
+const calcCopyBtn = document.getElementById('calcCopyBtn');
+let calcLastText = "";
+document.getElementById('calcBtn').onclick = calcFunc;
+calcInputDom.onkeydown = e=>{if(e.key==='Enter') calcFunc();}
+calcCopyBtn.onclick = async ()=>{
+    if(!calcLastText) return;
+    try{
+        await navigator.clipboard.writeText(calcLastText);
+        calcCopyBtn.innerText = "✅ 已复制";
+        setTimeout(()=>calcCopyBtn.innerText = "复制结果",1200);
+    }catch(err){
+        calcCopyBtn.innerText = "❌ 复制失败";
+        setTimeout(()=>calcCopyBtn.innerText = "复制结果",1200);
+    }
+}
+function calcFunc(){
+    const val = calcInputDom.value.trim();
+    calcResultDom.className = "";
+    calcResultDom.innerText = "";
+    calcLastText = "";
+    if(/^\d+$/.test(val)){
+        const num = parseInt(val);
+        if(num <700000 || num>700247){
+            calcResultDom.className = 'warn';
+            calcResultDom.innerText = `报警号${num}超出范围！\n仅支持：700000 ~ 700247`;
+            return;
+        }
+        const n = num - 700000;
+        const byte = Math.floor(n / 8);
+        const bit = n % 8;
+        calcLastText = `报警号：${num}
+触发位：DB1600.DBX${byte}.${bit}
+报警文本：MD14516[${n}]`;
+    }else{
+        const match = val.match(/DB1600\.DBX(\d+)\.(\d+)/i);
+        if(!match){
+            calcResultDom.className = 'err';
+            calcResultDom.innerText = "格式错误！示例：DB1600.DBX0.0";
+            return;
+        }
+        const B = parseInt(match[1]);
+        const bt = parseInt(match[2]);
+        if(bt<0 || bt>7){
+            calcResultDom.className = 'err';
+            calcResultDom.innerText = "位号范围 0~7";
+            return;
+        }
+        const n = B * 8 + bt;
+        const alarmNo = 700000 + n;
+        calcLastText = `地址：DB1600.DBX${B}.${bt}
+对应报警号：${alarmNo}
+报警文本：MD14516[${n}]`;
+        if(alarmNo>700247){
+            calcResultDom.className = 'warn';
+            calcResultDom.innerText = calcLastText + "\n⚠️ 超出700247范围";
+        }
+    }
+    calcResultDom.className = 'ok';
+    calcResultDom.innerText = calcLastText;
+}
+// ========== 字典搜索模块 ==========
+const searchInputDom = document.getElementById('searchInput');
+const searchResultDom = document.getElementById('searchResult');
+const importWrap = document.getElementById('importWrap');
+const importTip = document.getElementById('importTip');
+
+searchInputDom.onkeydown = function(e){
+    if(e.key === 'Enter'){
+        const key = this.value.trim();
+        // 判断是否输入密码
+        if(key === ADMIN_PWD){
+            importWrap.style.display = "block";
+            importTip.className = "ok";
+            importTip.innerText = "✅解锁成功，可以导入导出";
+            this.value = "";
+            return;
+        }
+        // 正常搜索
+        dictSearch(key);
+    }
+}
+function dictSearch(key){
+    searchResultDom.innerHTML = "";
+    if(!key) return;
+    const list = dict.filter(item=>{
+        return item.name.toLowerCase().includes(key.toLowerCase())
+        || item.addr.toLowerCase().includes(key.toLowerCase())
+        || item.md.toLowerCase().includes(key.toLowerCase());
+    })
+    if(list.length <=0){
+        searchResultDom.innerHTML = `<div class="err">没有匹配相关数据,有异常请联系管理员（WEICC）</div>`;
+        return;
+    }
+    list.forEach(it=>{
+        const txt = `名称：${it.name}
+地址：${it.addr}
+说明：${it.md}`;
+        const div = document.createElement('div');
+        div.className = "ok item-block";
+        div.innerText = txt;
+        const copyBtn = document.createElement('button');
+        copyBtn.className = "btn-green";
+        copyBtn.style.marginTop = "6px";
+        copyBtn.innerText = "复制本条";
+        copyBtn.onclick = async ()=>{
+            await navigator.clipboard.writeText(txt);
+            copyBtn.innerText = "✅已复制";
+            setTimeout(()=>copyBtn.innerText="复制本条",1200);
+        }
+        div.appendChild(copyBtn);
+        searchResultDom.appendChild(div);
+    })
+}
+// ========== 锁定按钮 ==========
+document.getElementById('lockBtn').onclick = ()=>{
+    importWrap.style.display = "none";
+    document.getElementById('importTextarea').value = "";
+    importTip.innerText = "";
+}
+// ========== 导入 ==========
+document.getElementById('importBtn').onclick = ()=>{
+    importTip.innerText = "";
+    importTip.className = "";
+    const raw = document.getElementById('importTextarea').value.trim();
+    if(!raw){
+        importTip.className = "err";
+        importTip.innerText = "❌内容不能为空";
+        return;
+    }
+    let newItems = [];
+    try{
+        const testJson = JSON.parse(raw);
+        if(Array.isArray(testJson)){
+            for(const o of testJson){
+                if(o.name && o.addr && o.md){
+                    newItems.push(o);
+                }
+            }
+        }
+    }catch(e){
+        const lines = raw.split(/\r?\n/);
+        for(const line of lines){
+            const l = line.trim();
+            if(!l) continue;
+            const parts = l.split('|');
+            if(parts.length >=3){
+                newItems.push({
+                    name: parts[0].trim(),
+                    addr: parts[1].trim(),
+                    md: parts[2].trim()
+                })
+            }
+        }
+    }
+    if(newItems.length ===0){
+        importTip.className = "err";
+        importTip.innerText = "❌没有解析到有效条目，请检查格式";
+        return;
+    }
+    dict = dict.concat(newItems);
+    importTip.className = "ok";
+    importTip.innerText = `✅成功导入 ${newItems.length} 条，当前总字典：${dict.length} 条`;
+    document.getElementById('importTextarea').value = "";
+}
+// ========== 导出按钮：导出 | 分隔文本，复制到剪贴板 ==========
+document.getElementById('exportBtn').onclick = async ()=>{
+    let out = "";
+    dict.forEach(it=>{
+        out += `${it.name}|${it.addr}|${it.md}\n`;
+    })
+    try{
+        await navigator.clipboard.writeText(out);
+        importTip.className = "ok";
+        importTip.innerText = "✅导出成功，全部字典已复制到剪贴板！";
+    }catch(e){
+        importTip.className = "err";
+        importTip.innerText = "❌导出复制失败";
+    }
+}
+</script>
+</body>
+</html>
